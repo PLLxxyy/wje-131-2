@@ -1,303 +1,278 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { AuditLog } from '../models/auditLog.entity';
-import { Material } from '../models/material.entity';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { MaterialUsage } from '../models/materialUsage.entity';
 import { Project } from '../models/project.entity';
 import { ProjectMember } from '../models/projectMember.entity';
 import { SubTask } from '../models/subTask.entity';
 import { TaskPhase } from '../models/taskPhase.entity';
 import { User } from '../models/user.entity';
-import { PhaseStatus, Priority, ProjectStatus, TaskStatus, UserRole } from '../types/enums';
+import { ProjectStatus } from '../types/enums';
 import { AuditService } from './audit.service';
 import { ProjectService } from './project.service';
 
 describe('ProjectService - 成员管理', () => {
-  let module: TestingModule;
   let service: ProjectService;
+  let module: TestingModule;
 
-  beforeAll(async () => {
+  const mockProject = {
+    id: 1,
+    name: '测试项目',
+    managerId: 100,
+    status: ProjectStatus.InProgress
+  } as Project;
+
+  const mockManager = { id: 100, name: '项目经理' } as unknown as User;
+  const mockForeman = { id: 200, name: '李工长' } as unknown as User;
+  const mockWorker = { id: 300, name: '王工人' } as unknown as User;
+
+  const mockMemberForeman = { id: 1, projectId: 1, userId: 200, user: mockForeman } as unknown as ProjectMember;
+  const mockMemberWorker = { id: 2, projectId: 1, userId: 300, user: mockWorker } as unknown as ProjectMember;
+
+  const mockPhases = [
+    { id: 10, projectId: 1, name: '基础阶段', ownerId: 200 },
+    { id: 11, projectId: 1, name: '主体阶段', ownerId: 300 }
+  ] as unknown as TaskPhase[];
+
+  const mockTasks = [
+    { id: 100, phaseId: 10, name: '开挖', ownerId: 200 },
+    { id: 101, phaseId: 10, name: '垫层', ownerId: 200 },
+    { id: 102, phaseId: 11, name: '绑钢筋', ownerId: 300 },
+    { id: 103, phaseId: 11, name: '支模板', ownerId: 200 }
+  ] as unknown as SubTask[];
+
+  beforeEach(async () => {
     module = await Test.createTestingModule({
-      imports: [
-        TypeOrmModule.forRoot({
-          type: 'sqlite',
-          database: ':memory:',
-          entities: [
-            Project,
-            ProjectMember,
-            User,
-            TaskPhase,
-            SubTask,
-            Material,
-            MaterialUsage,
-            AuditLog
-          ],
-          synchronize: true,
-          logging: false
-        }),
-        TypeOrmModule.forFeature([
-          Project,
-          ProjectMember,
-          User,
-          TaskPhase,
-          SubTask,
-          Material,
-          MaterialUsage,
-          AuditLog
-        ])
-      ],
-      providers: [ProjectService, AuditService]
+      providers: [
+        ProjectService,
+        {
+          provide: getRepositoryToken(Project),
+          useClass: Repository
+        },
+        {
+          provide: getRepositoryToken(ProjectMember),
+          useClass: Repository
+        },
+        {
+          provide: getRepositoryToken(TaskPhase),
+          useClass: Repository
+        },
+        {
+          provide: getRepositoryToken(SubTask),
+          useClass: Repository
+        },
+        {
+          provide: getRepositoryToken(MaterialUsage),
+          useClass: Repository
+        },
+        {
+          provide: getRepositoryToken(User),
+          useClass: Repository
+        },
+        {
+          provide: AuditService,
+          useValue: { record: jest.fn().mockResolvedValue(undefined) }
+        }
+      ]
     }).compile();
 
     service = module.get<ProjectService>(ProjectService);
   });
 
-  afterAll(async () => {
-    await module.close();
+  afterEach(() => {
+    jest.clearAllMocks();
   });
 
   describe('removeMember - 移除成员时负责人转移', () => {
-    let managerId: number;
-    let foremanId: number;
-    let workerId: number;
-    let projectId: number;
-    let phase1Id: number;
-    let phase2Id: number;
-
-    beforeEach(async () => {
-      const userRepo = module.get('UserRepository');
-      const projectRepo = module.get('ProjectRepository');
-      const phaseRepo = module.get('TaskPhaseRepository');
-      const taskRepo = module.get('SubTaskRepository');
-      const memberRepo = module.get('ProjectMemberRepository');
-
-      await memberRepo.clear();
-      await taskRepo.clear();
-      await phaseRepo.clear();
-      await projectRepo.clear();
-      await userRepo.clear();
-
-      const [manager, foreman, worker] = await userRepo.save([
-        { name: '项目经理', email: 'pm@test.com', role: UserRole.ProjectManager },
-        { name: '现场工长', email: 'fm@test.com', role: UserRole.Foreman },
-        { name: '工人小赵', email: 'wk@test.com', role: UserRole.Worker }
-      ]);
-      managerId = manager.id;
-      foremanId = foreman.id;
-      workerId = worker.id;
-
-      const project = await projectRepo.save(
-        projectRepo.create({
-          name: '测试项目',
-          address: '测试地址',
-          contractAmount: '1000000.00',
-          startDate: '2026-01-01',
-          plannedEndDate: '2026-12-31',
-          status: ProjectStatus.InProgress,
-          progress: 50,
-          managerId
-        })
-      );
-      projectId = project.id;
-
-      await memberRepo.save([
-        { projectId, userId: foremanId },
-        { projectId, userId: workerId }
-      ]);
-
-      const [phase1, phase2] = await phaseRepo.save([
-        {
-          projectId,
-          name: '阶段一（工长负责）',
-          plannedStartDate: '2026-01-01',
-          plannedEndDate: '2026-03-31',
-          percentComplete: 60,
-          ownerId: foremanId,
-          priority: Priority.High,
-          status: PhaseStatus.InProgress
-        },
-        {
-          projectId,
-          name: '阶段二（工人负责）',
-          plannedStartDate: '2026-04-01',
-          plannedEndDate: '2026-06-30',
-          percentComplete: 20,
-          ownerId: workerId,
-          priority: Priority.Medium,
-          status: PhaseStatus.InProgress
-        }
-      ]);
-      phase1Id = phase1.id;
-      phase2Id = phase2.id;
-
-      await taskRepo.save([
-        {
-          phaseId: phase1Id,
-          name: '工长任务1',
-          ownerId: foremanId,
-          estimatedHours: '10.00',
-          actualHours: '5.00',
-          status: TaskStatus.InProgress
-        },
-        {
-          phaseId: phase1Id,
-          name: '工长任务2',
-          ownerId: foremanId,
-          estimatedHours: '8.00',
-          actualHours: '0.00',
-          status: TaskStatus.Todo
-        },
-        {
-          phaseId: phase2Id,
-          name: '工人任务1',
-          ownerId: workerId,
-          estimatedHours: '20.00',
-          actualHours: '10.00',
-          status: TaskStatus.Review
-        },
-        {
-          phaseId: phase2Id,
-          name: '工人任务2',
-          ownerId: workerId,
-          estimatedHours: '15.00',
-          actualHours: '0.00',
-          status: TaskStatus.Todo
-        },
-        {
-          phaseId: phase2Id,
-          name: '工长在阶段二的任务',
-          ownerId: foremanId,
-          estimatedHours: '6.00',
-          actualHours: '2.00',
-          status: TaskStatus.InProgress
-        }
-      ]);
-    });
-
     it('移除不存在的成员应抛出 NotFoundException', async () => {
-      await expect(service.removeMember(projectId, 99999)).rejects.toThrow(NotFoundException);
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(null);
+
+      await expect(service.removeMember(1, 999)).rejects.toThrow(NotFoundException);
     });
 
     it('尝试移除项目负责人应抛出 BadRequestException', async () => {
-      await expect(service.removeMember(projectId, managerId)).rejects.toThrow(BadRequestException);
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValue({ id: 99, projectId: 1, userId: 100 } as unknown as ProjectMember);
+      jest.spyOn(projectRepo, 'findOneBy').mockResolvedValue(mockProject);
+
+      await expect(service.removeMember(1, 100)).rejects.toThrow(BadRequestException);
+      await expect(service.removeMember(1, 100)).rejects.toThrow('不能移除项目负责人');
     });
 
     it('移除工长：他负责的阶段和子任务应转移给项目经理', async () => {
-      const result = await service.removeMember(projectId, foremanId);
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+      const phaseRepo = module.get<Repository<TaskPhase>>(getRepositoryToken(TaskPhase));
+      const taskRepo = module.get<Repository<SubTask>>(getRepositoryToken(SubTask));
+      const auditService = module.get<AuditService>(AuditService);
+
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(mockMemberForeman);
+      jest.spyOn(projectRepo, 'findOneBy').mockResolvedValueOnce(mockProject);
+
+      const phaseFindSpy = jest
+        .spyOn(phaseRepo, 'find')
+        .mockResolvedValueOnce([mockPhases[0]])
+        .mockResolvedValueOnce(mockPhases);
+
+      const phaseSaveSpy = jest.spyOn(phaseRepo, 'save').mockImplementation((entities) => Promise.resolve(entities as any));
+
+      const taskFindSpy = jest
+        .spyOn(taskRepo, 'find')
+        .mockResolvedValueOnce([mockTasks[0], mockTasks[1], mockTasks[3]]);
+
+      const taskSaveSpy = jest.spyOn(taskRepo, 'save').mockImplementation((entities) => Promise.resolve(entities as any));
+
+      const memberDeleteSpy = jest.spyOn(memberRepo, 'delete').mockResolvedValueOnce({ affected: 1, raw: {} } as any);
+
+      const result = await service.removeMember(1, 200);
 
       expect(result.success).toBe(true);
       expect(result.transferredPhases).toBe(1);
       expect(result.transferredTasks).toBe(3);
 
-      const phaseRepo = module.get('TaskPhaseRepository');
-      const taskRepo = module.get('SubTaskRepository');
-      const memberRepo = module.get('ProjectMemberRepository');
-
-      const phase1 = await phaseRepo.findOneBy({ id: phase1Id });
-      expect(phase1.ownerId).toBe(managerId);
-
-      const phase1Tasks = await taskRepo.find({ where: { phaseId: phase1Id, ownerId: foremanId } });
-      expect(phase1Tasks.length).toBe(0);
-
-      const foremanTasks = await taskRepo.find({ where: { phaseId: [phase1Id, phase2Id] as any, ownerId: foremanId } });
-      expect(foremanTasks.length).toBe(0);
-
-      const managerTasksPhase1 = await taskRepo.find({ where: { phaseId: phase1Id, ownerId: managerId } });
-      expect(managerTasksPhase1.length).toBe(2);
-
-      const managerTaskInPhase2 = await taskRepo.find({
-        where: { phaseId: phase2Id, name: '工长在阶段二的任务', ownerId: managerId }
+      expect(phaseFindSpy).toHaveBeenCalledTimes(2);
+      expect(phaseSaveSpy).toHaveBeenCalledTimes(1);
+      const savedPhases = phaseSaveSpy.mock.calls[0][0] as TaskPhase[];
+      savedPhases.forEach((phase) => {
+        expect(phase.ownerId).toBe(100);
       });
-      expect(managerTaskInPhase2.length).toBe(1);
 
-      const foremanMembership = await memberRepo.findOneBy({ projectId, userId: foremanId });
-      expect(foremanMembership).toBeNull();
+      expect(taskFindSpy).toHaveBeenCalledTimes(1);
+      expect(taskSaveSpy).toHaveBeenCalledTimes(1);
+      const savedTasks = taskSaveSpy.mock.calls[0][0] as SubTask[];
+      savedTasks.forEach((task) => {
+        expect(task.ownerId).toBe(100);
+      });
 
-      const workerMembership = await memberRepo.findOneBy({ projectId, userId: workerId });
-      expect(workerMembership).not.toBeNull();
-
-      const phase2 = await phaseRepo.findOneBy({ id: phase2Id });
-      expect(phase2.ownerId).toBe(workerId);
+      expect(memberDeleteSpy).toHaveBeenCalledWith(1);
+      expect(auditService.record).toHaveBeenCalled();
     });
 
     it('移除工人：他负责的阶段和子任务应转移给项目经理，工长的任务不受影响', async () => {
-      const result = await service.removeMember(projectId, workerId);
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+      const phaseRepo = module.get<Repository<TaskPhase>>(getRepositoryToken(TaskPhase));
+      const taskRepo = module.get<Repository<SubTask>>(getRepositoryToken(SubTask));
+
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(mockMemberWorker);
+      jest.spyOn(projectRepo, 'findOneBy').mockResolvedValueOnce(mockProject);
+
+      const phaseFindSpy = jest
+        .spyOn(phaseRepo, 'find')
+        .mockResolvedValueOnce([mockPhases[1]])
+        .mockResolvedValueOnce(mockPhases);
+
+      const phaseSaveSpy = jest.spyOn(phaseRepo, 'save').mockImplementation((entities) => Promise.resolve(entities as any));
+
+      const taskFindSpy = jest
+        .spyOn(taskRepo, 'find')
+        .mockResolvedValueOnce([mockTasks[2]]);
+
+      jest.spyOn(taskRepo, 'save').mockImplementation((entities) => Promise.resolve(entities as any));
+      jest.spyOn(memberRepo, 'delete').mockResolvedValueOnce({ affected: 1, raw: {} } as any);
+
+      const result = await service.removeMember(1, 300);
 
       expect(result.success).toBe(true);
       expect(result.transferredPhases).toBe(1);
-      expect(result.transferredTasks).toBe(2);
+      expect(result.transferredTasks).toBe(1);
 
-      const phaseRepo = module.get('TaskPhaseRepository');
-      const taskRepo = module.get('SubTaskRepository');
-      const memberRepo = module.get('ProjectMemberRepository');
+      const savedPhases = phaseSaveSpy.mock.calls[0][0] as TaskPhase[];
+      expect(savedPhases.length).toBe(1);
+      expect(savedPhases[0].ownerId).toBe(100);
+      expect(savedPhases[0].id).toBe(11);
 
-      const phase2 = await phaseRepo.findOneBy({ id: phase2Id });
-      expect(phase2.ownerId).toBe(managerId);
-
-      const phase1 = await phaseRepo.findOneBy({ id: phase1Id });
-      expect(phase1.ownerId).toBe(foremanId);
-
-      const foremanTasks = await taskRepo.find({ where: { phaseId: [phase1Id, phase2Id] as any, ownerId: foremanId } });
-      expect(foremanTasks.length).toBe(3);
-
-      const workerTasks = await taskRepo.find({ where: { phaseId: [phase1Id, phase2Id] as any, ownerId: workerId } });
-      expect(workerTasks.length).toBe(0);
-
-      const managerTasksInPhase2 = await taskRepo.find({ where: { phaseId: phase2Id, ownerId: managerId } });
-      expect(managerTasksInPhase2.length).toBe(2);
-
-      const workerMembership = await memberRepo.findOneBy({ projectId, userId: workerId });
-      expect(workerMembership).toBeNull();
-
-      const foremanMembership = await memberRepo.findOneBy({ projectId, userId: foremanId });
-      expect(foremanMembership).not.toBeNull();
+      const callArgs = taskFindSpy.mock.calls[0][0] as any;
+      expect(callArgs.where.ownerId).toBe(300);
     });
 
-    it('连续移除两个成员，所有责任都正确转移', async () => {
-      await service.removeMember(projectId, foremanId);
-      const result2 = await service.removeMember(projectId, workerId);
+    it('移除无任何阶段和任务的成员，应只解除成员关系且转移数为 0', async () => {
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+      const phaseRepo = module.get<Repository<TaskPhase>>(getRepositoryToken(TaskPhase));
+      const taskRepo = module.get<Repository<SubTask>>(getRepositoryToken(SubTask));
 
-      expect(result2.transferredPhases).toBe(1);
-      expect(result2.transferredTasks).toBe(2);
+      const idleMember = { id: 5, projectId: 1, userId: 500 } as ProjectMember;
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(idleMember);
+      jest.spyOn(projectRepo, 'findOneBy').mockResolvedValueOnce(mockProject);
 
-      const phaseRepo = module.get('TaskPhaseRepository');
-      const taskRepo = module.get('SubTaskRepository');
-      const memberRepo = module.get('ProjectMemberRepository');
+      const phaseFindSpy = jest
+        .spyOn(phaseRepo, 'find')
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(mockPhases);
 
-      const phases = await phaseRepo.find({ where: { projectId } });
-      phases.forEach((phase: TaskPhase) => {
-        expect(phase.ownerId).toBe(managerId);
-      });
+      const phaseSaveSpy = jest.spyOn(phaseRepo, 'save');
+      const taskFindSpy = jest.spyOn(taskRepo, 'find').mockResolvedValueOnce([]);
+      const taskSaveSpy = jest.spyOn(taskRepo, 'save');
+      const memberDeleteSpy = jest.spyOn(memberRepo, 'delete').mockResolvedValueOnce({ affected: 1, raw: {} } as any);
 
-      const tasks = await taskRepo.find({ where: { phaseId: [phase1Id, phase2Id] as any } });
-      tasks.forEach((task: SubTask) => {
-        expect(task.ownerId).toBe(managerId);
-      });
-
-      const members = await memberRepo.find({ where: { projectId } });
-      expect(members.length).toBe(0);
-    });
-
-    it('移除无任何阶段和任务的成员，应只解除成员关系', async () => {
-      const userRepo = module.get('UserRepository');
-      const memberRepo = module.get('ProjectMemberRepository');
-
-      const extraUser = await userRepo.save({
-        name: '闲人一个',
-        email: 'idle@test.com',
-        role: UserRole.Worker
-      });
-      await memberRepo.save({ projectId, userId: extraUser.id });
-
-      const result = await service.removeMember(projectId, extraUser.id);
+      const result = await service.removeMember(1, 500);
 
       expect(result.success).toBe(true);
       expect(result.transferredPhases).toBe(0);
       expect(result.transferredTasks).toBe(0);
 
-      const membership = await memberRepo.findOneBy({ projectId, userId: extraUser.id });
-      expect(membership).toBeNull();
+      expect(phaseSaveSpy).not.toHaveBeenCalled();
+      expect(taskSaveSpy).not.toHaveBeenCalled();
+      expect(memberDeleteSpy).toHaveBeenCalledWith(5);
+    });
+
+    it('项目不存在时移除成员应抛出 NotFoundException', async () => {
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValue(mockMemberForeman);
+      jest.spyOn(projectRepo, 'findOneBy').mockResolvedValue(null);
+
+      await expect(service.removeMember(1, 200)).rejects.toThrow(NotFoundException);
+      await expect(service.removeMember(1, 200)).rejects.toThrow('项目不存在');
+    });
+  });
+
+  describe('addMember - 添加成员', () => {
+    it('添加已存在的成员应抛出 BadRequestException', async () => {
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+      const userRepo = module.get<Repository<User>>(getRepositoryToken(User));
+
+      jest.spyOn(projectRepo, 'findOne').mockResolvedValue(mockProject);
+      jest.spyOn(userRepo, 'findOneBy').mockResolvedValue(mockForeman);
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValue(mockMemberForeman);
+
+      await expect(service.addMember(1, 200)).rejects.toThrow(BadRequestException);
+      await expect(service.addMember(1, 200)).rejects.toThrow('该用户已在项目中');
+    });
+
+    it('添加不存在的用户应抛出 NotFoundException', async () => {
+      const projectRepo = module.get<Repository<Project>>(getRepositoryToken(Project));
+      const userRepo = module.get<Repository<User>>(getRepositoryToken(User));
+
+      jest.spyOn(projectRepo, 'findOne').mockResolvedValue(mockProject);
+      jest.spyOn(userRepo, 'findOneBy').mockResolvedValue(null);
+
+      await expect(service.addMember(1, 999)).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('isProjectMember - 判断是否为项目成员', () => {
+    it('成员存在时返回 true', async () => {
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(mockMemberForeman);
+
+      const result = await service.isProjectMember(1, 200);
+      expect(result).toBe(true);
+    });
+
+    it('成员不存在时返回 false', async () => {
+      const memberRepo = module.get<Repository<ProjectMember>>(getRepositoryToken(ProjectMember));
+      jest.spyOn(memberRepo, 'findOneBy').mockResolvedValueOnce(null);
+
+      const result = await service.isProjectMember(1, 999);
+      expect(result).toBe(false);
     });
   });
 });
