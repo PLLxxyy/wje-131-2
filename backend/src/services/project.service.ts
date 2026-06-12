@@ -1,9 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { MaterialUsage } from '../models/materialUsage.entity';
 import { Project } from '../models/project.entity';
 import { ProjectMember } from '../models/projectMember.entity';
+import { SubTask } from '../models/subTask.entity';
+import { TaskPhase } from '../models/taskPhase.entity';
 import { User } from '../models/user.entity';
 import { ProjectStatus } from '../types/enums';
 import { AuditService } from './audit.service';
@@ -14,6 +16,8 @@ export class ProjectService {
     @InjectRepository(Project) private readonly projectRepository: Repository<Project>,
     @InjectRepository(MaterialUsage) private readonly usageRepository: Repository<MaterialUsage>,
     @InjectRepository(ProjectMember) private readonly memberRepository: Repository<ProjectMember>,
+    @InjectRepository(TaskPhase) private readonly phaseRepository: Repository<TaskPhase>,
+    @InjectRepository(SubTask) private readonly taskRepository: Repository<SubTask>,
     @InjectRepository(User) private readonly userRepository: Repository<User>,
     private readonly auditService: AuditService
   ) {}
@@ -109,9 +113,53 @@ export class ProjectService {
     if (!member) {
       throw new NotFoundException('该用户不在项目中');
     }
+    const project = await this.projectRepository.findOneBy({ id: projectId });
+    if (!project) {
+      throw new NotFoundException('项目不存在');
+    }
+    if (project.managerId === userId) {
+      throw new BadRequestException('不能移除项目负责人，请先更换负责人');
+    }
+    const transferTo = project.managerId;
+
+    const phases = await this.phaseRepository.find({ where: { projectId, ownerId: userId } });
+    let transferredTaskCount = 0;
+
+    if (phases.length > 0) {
+      await this.phaseRepository.save(phases.map((phase) => ({ ...phase, ownerId: transferTo })));
+      for (const phase of phases) {
+        await this.auditService.record('phase.owner.transfer', 'TaskPhase', phase.id, actorId, {
+          fromOwnerId: userId,
+          toOwnerId: transferTo,
+          reason: 'project member removed'
+        });
+      }
+    }
+
+    const phaseIds = (await this.phaseRepository.find({ where: { projectId } })).map((p) => p.id);
+    if (phaseIds.length > 0) {
+      const tasks = await this.taskRepository.find({ where: { phaseId: In(phaseIds), ownerId: userId } });
+      transferredTaskCount = tasks.length;
+      if (tasks.length > 0) {
+        await this.taskRepository.save(tasks.map((task) => ({ ...task, ownerId: transferTo })));
+        for (const task of tasks) {
+          await this.auditService.record('subtask.owner.transfer', 'SubTask', task.id, actorId, {
+            fromOwnerId: userId,
+            toOwnerId: transferTo,
+            reason: 'project member removed'
+          });
+        }
+      }
+    }
+
     await this.memberRepository.delete(member.id);
-    await this.auditService.record('project.member.remove', 'ProjectMember', member.id, actorId, { projectId, userId });
-    return { success: true };
+    await this.auditService.record('project.member.remove', 'ProjectMember', member.id, actorId, {
+      projectId,
+      userId,
+      transferredPhases: phases.length,
+      transferredTasks: transferredTaskCount
+    });
+    return { success: true, transferredPhases: phases.length, transferredTasks: transferredTaskCount };
   }
 
   async isProjectMember(projectId: number, userId: number): Promise<boolean> {
