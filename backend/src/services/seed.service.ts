@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Material } from '../models/material.entity';
 import { MaterialUsage } from '../models/materialUsage.entity';
 import { Project } from '../models/project.entity';
+import { ProjectMember } from '../models/projectMember.entity';
 import { SubTask } from '../models/subTask.entity';
 import { TaskPhase } from '../models/taskPhase.entity';
 import { User } from '../models/user.entity';
@@ -17,7 +18,8 @@ export class SeedService implements OnModuleInit {
     @InjectRepository(TaskPhase) private readonly phaseRepository: Repository<TaskPhase>,
     @InjectRepository(SubTask) private readonly taskRepository: Repository<SubTask>,
     @InjectRepository(Material) private readonly materialRepository: Repository<Material>,
-    @InjectRepository(MaterialUsage) private readonly usageRepository: Repository<MaterialUsage>
+    @InjectRepository(MaterialUsage) private readonly usageRepository: Repository<MaterialUsage>,
+    @InjectRepository(ProjectMember) private readonly memberRepository: Repository<ProjectMember>
   ) {}
 
   async onModuleInit() {
@@ -191,6 +193,13 @@ export class SeedService implements OnModuleInit {
         usedAt: '2026-06-08',
         purpose: '加固施工临边支撑'
       }
+    ]);
+
+    await this.memberRepository.save([
+      { projectId: projects[0].id, userId: users[1].id },
+      { projectId: projects[0].id, userId: users[2].id },
+      { projectId: projects[1].id, userId: users[1].id },
+      { projectId: projects[1].id, userId: users[2].id }
     ]);
   }
 }

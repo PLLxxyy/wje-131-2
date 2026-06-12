@@ -5,9 +5,10 @@ import { TaskPhase } from '../models/taskPhase.entity';
 import { TaskPhaseController } from '../controllers/taskPhase.controller';
 import { AuditService } from '../services/audit.service';
 import { TaskPhaseService } from '../services/taskPhase.service';
+import { ProjectRoutesModule } from './project.routes';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([TaskPhase, AuditLog])],
+  imports: [TypeOrmModule.forFeature([TaskPhase, AuditLog]), ProjectRoutesModule],
   controllers: [TaskPhaseController],
   providers: [TaskPhaseService, AuditService]
 })

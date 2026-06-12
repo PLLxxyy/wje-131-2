@@ -59,7 +59,7 @@ export function Dashboard() {
               {
                 title: '项目',
                 dataIndex: 'name',
-                render: (name, record) => <Link to={`/projects/${record.id}/gantt`}>{name}</Link>
+                render: (name, record) => <Link to={`/projects/${record.id}`}>{name}</Link>
               },
               { title: '状态', dataIndex: 'status', render: (value) => <StatusBadge value={value} /> },
               { title: '计划竣工', dataIndex: 'plannedEndDate', render: formatDate },

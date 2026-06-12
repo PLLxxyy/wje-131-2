@@ -3,6 +3,7 @@ import { ProjectStatus } from '../types/enums';
 import { User } from './user.entity';
 import { TaskPhase } from './taskPhase.entity';
 import { MaterialUsage } from './materialUsage.entity';
+import { ProjectMember } from './projectMember.entity';
 
 @Entity('projects')
 export class Project {
@@ -44,4 +45,7 @@ export class Project {
 
   @OneToMany(() => MaterialUsage, (usage) => usage.project)
   materialUsages: MaterialUsage[];
+
+  @OneToMany(() => ProjectMember, (member) => member.project)
+  members: ProjectMember[];
 }

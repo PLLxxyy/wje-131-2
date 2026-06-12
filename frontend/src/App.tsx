@@ -1,4 +1,4 @@
-import { BarChartOutlined, CalendarOutlined, ContainerOutlined, DatabaseOutlined, FieldTimeOutlined } from '@ant-design/icons';
+import { BarChartOutlined, CalendarOutlined, ContainerOutlined, DatabaseOutlined, FieldTimeOutlined, FolderOutlined } from '@ant-design/icons';
 import { Layout, Menu, Typography } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import './styles.css';
@@ -12,7 +12,9 @@ export function AppLayout() {
     ? '/projects/1/gantt'
     : location.pathname.includes('/board')
       ? '/projects/1/board'
-      : location.pathname;
+      : location.pathname.includes('/projects/')
+        ? '/projects/1'
+        : location.pathname;
 
   return (
     <Layout className="app-shell">
@@ -30,6 +32,7 @@ export function AppLayout() {
           onClick={(item) => navigate(item.key)}
           items={[
             { key: '/dashboard', icon: <BarChartOutlined />, label: '项目总览' },
+            { key: '/projects/1', icon: <FolderOutlined />, label: '项目详情' },
             { key: '/projects/1/gantt', icon: <CalendarOutlined />, label: '甘特图视图' },
             { key: '/projects/1/board', icon: <ContainerOutlined />, label: '任务看板' },
             { key: '/materials', icon: <DatabaseOutlined />, label: '材料管理' },

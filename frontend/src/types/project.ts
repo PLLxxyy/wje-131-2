@@ -9,6 +9,14 @@ export interface User {
   role?: string;
 }
 
+export interface ProjectMember {
+  id: number;
+  projectId: number;
+  userId: number;
+  user: User;
+  joinedAt: string;
+}
+
 export interface Project {
   id: number;
   name: string;
@@ -23,6 +31,7 @@ export interface Project {
   manager?: User;
   phases?: TaskPhase[];
   materialUsages?: MaterialUsage[];
+  members?: ProjectMember[];
 }
 
 export interface DashboardSummary {

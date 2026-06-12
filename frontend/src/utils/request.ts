@@ -38,3 +38,8 @@ export async function patchData<T>(url: string, payload?: unknown): Promise<T> {
   const response = await request.patch<ApiResponse<T>>(url, payload);
   return response.data.data;
 }
+
+export async function deleteData<T>(url: string): Promise<T> {
+  const response = await request.delete<ApiResponse<T>>(url);
+  return response.data.data;
+}

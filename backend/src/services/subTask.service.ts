@@ -1,15 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { SubTask } from '../models/subTask.entity';
+import { TaskPhase } from '../models/taskPhase.entity';
 import { TaskStatus } from '../types/enums';
 import { AuditService } from './audit.service';
+import { ProjectService } from './project.service';
 
 @Injectable()
 export class SubTaskService {
   constructor(
     @InjectRepository(SubTask) private readonly taskRepository: Repository<SubTask>,
-    private readonly auditService: AuditService
+    @InjectRepository(TaskPhase) private readonly phaseRepository: Repository<TaskPhase>,
+    private readonly auditService: AuditService,
+    private readonly projectService: ProjectService
   ) {}
 
   async findByPhase(phaseId: number) {
@@ -17,6 +21,17 @@ export class SubTaskService {
   }
 
   async create(payload: Partial<SubTask>, actorId = 1) {
+    if (payload.phaseId && payload.ownerId) {
+      const phase = await this.phaseRepository.findOneBy({ id: Number(payload.phaseId) });
+      if (phase) {
+        const isMember = await this.projectService.isProjectMember(phase.projectId, Number(payload.ownerId));
+        const project = await this.projectService.findOne(phase.projectId);
+        const isManager = project.managerId === Number(payload.ownerId);
+        if (!isMember && !isManager) {
+          throw new BadRequestException('该用户不是此项目成员，无法分配为子任务负责人');
+        }
+      }
+    }
     const task = await this.taskRepository.save(this.taskRepository.create(payload));
     await this.auditService.record('subtask.create', 'SubTask', task.id, actorId, payload);
     return task;

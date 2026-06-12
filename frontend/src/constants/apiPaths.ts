@@ -7,5 +7,6 @@ export const apiPaths = {
   materials: '/api/materials',
   materialUsage: '/api/materials/usage',
   timesheet: '/api/sub-tasks/reports/timesheet',
-  auditLogs: '/api/audit-logs'
+  auditLogs: '/api/audit-logs',
+  users: '/api/users'
 };

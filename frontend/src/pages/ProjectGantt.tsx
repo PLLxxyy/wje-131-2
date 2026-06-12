@@ -1,5 +1,5 @@
 import { Button, DatePicker, Space, Typography } from 'antd';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { ProgressBar } from '../components/common/ProgressBar';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { UserAvatar } from '../components/common/UserAvatar';
@@ -31,6 +31,12 @@ export function ProjectGantt() {
           <Typography.Text type="secondary">{project?.address || '加载中'}</Typography.Text>
         </div>
         <Space>
+          <Link to={`/projects/${id}`}>
+            <Button>项目详情</Button>
+          </Link>
+          <Link to={`/projects/${id}/board`}>
+            <Button>任务看板</Button>
+          </Link>
           <DatePicker.RangePicker />
           <Button type="primary">保存日期调整</Button>
         </Space>

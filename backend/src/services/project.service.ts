@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MaterialUsage } from '../models/materialUsage.entity';
 import { Project } from '../models/project.entity';
+import { ProjectMember } from '../models/projectMember.entity';
+import { User } from '../models/user.entity';
 import { ProjectStatus } from '../types/enums';
 import { AuditService } from './audit.service';
 
@@ -11,6 +13,8 @@ export class ProjectService {
   constructor(
     @InjectRepository(Project) private readonly projectRepository: Repository<Project>,
     @InjectRepository(MaterialUsage) private readonly usageRepository: Repository<MaterialUsage>,
+    @InjectRepository(ProjectMember) private readonly memberRepository: Repository<ProjectMember>,
+    @InjectRepository(User) private readonly userRepository: Repository<User>,
     private readonly auditService: AuditService
   ) {}
 
@@ -21,7 +25,7 @@ export class ProjectService {
   async findOne(id: number) {
     const project = await this.projectRepository.findOne({
       where: { id },
-      relations: ['phases', 'phases.subTasks', 'materialUsages']
+      relations: ['phases', 'phases.subTasks', 'materialUsages', 'members', 'members.user']
     });
     if (!project) {
       throw new NotFoundException('项目不存在');
@@ -76,5 +80,42 @@ export class ProjectService {
         : 0,
       materialUsageTop
     };
+  }
+
+  async listMembers(projectId: number) {
+    const project = await this.findOne(projectId);
+    return project.members || [];
+  }
+
+  async addMember(projectId: number, userId: number, actorId = 1) {
+    const project = await this.findOne(projectId);
+    const user = await this.userRepository.findOneBy({ id: userId });
+    if (!user) {
+      throw new NotFoundException('用户不存在');
+    }
+    const existing = await this.memberRepository.findOneBy({ projectId, userId });
+    if (existing) {
+      throw new BadRequestException('该用户已在项目中');
+    }
+    const member = await this.memberRepository.save(
+      this.memberRepository.create({ projectId, userId })
+    );
+    await this.auditService.record('project.member.add', 'ProjectMember', member.id, actorId, { projectId, userId });
+    return member;
+  }
+
+  async removeMember(projectId: number, userId: number, actorId = 1) {
+    const member = await this.memberRepository.findOneBy({ projectId, userId });
+    if (!member) {
+      throw new NotFoundException('该用户不在项目中');
+    }
+    await this.memberRepository.delete(member.id);
+    await this.auditService.record('project.member.remove', 'ProjectMember', member.id, actorId, { projectId, userId });
+    return { success: true };
+  }
+
+  async isProjectMember(projectId: number, userId: number): Promise<boolean> {
+    const member = await this.memberRepository.findOneBy({ projectId, userId });
+    return !!member;
   }
 }

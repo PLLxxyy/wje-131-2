@@ -9,6 +9,7 @@ import { AuditLog } from './models/auditLog.entity';
 import { Material } from './models/material.entity';
 import { MaterialUsage } from './models/materialUsage.entity';
 import { Project } from './models/project.entity';
+import { ProjectMember } from './models/projectMember.entity';
 import { SubTask } from './models/subTask.entity';
 import { TaskPhase } from './models/taskPhase.entity';
 import { User } from './models/user.entity';
@@ -17,18 +18,20 @@ import { MaterialRoutesModule } from './routes/material.routes';
 import { ProjectRoutesModule } from './routes/project.routes';
 import { SubTaskRoutesModule } from './routes/subTask.routes';
 import { TaskPhaseRoutesModule } from './routes/taskPhase.routes';
+import { UserRoutesModule } from './routes/user.routes';
 import { SeedService } from './services/seed.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRoot(databaseConfig()),
-    TypeOrmModule.forFeature([User, Project, TaskPhase, SubTask, Material, MaterialUsage, AuditLog]),
+    TypeOrmModule.forFeature([User, Project, ProjectMember, TaskPhase, SubTask, Material, MaterialUsage, AuditLog]),
     ProjectRoutesModule,
     TaskPhaseRoutesModule,
     SubTaskRoutesModule,
     MaterialRoutesModule,
-    AuditRoutesModule
+    AuditRoutesModule,
+    UserRoutesModule
   ],
   providers: [SeedService]
 })

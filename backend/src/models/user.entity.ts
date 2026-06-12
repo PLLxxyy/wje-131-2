@@ -4,6 +4,7 @@ import { Project } from './project.entity';
 import { TaskPhase } from './taskPhase.entity';
 import { SubTask } from './subTask.entity';
 import { MaterialUsage } from './materialUsage.entity';
+import { ProjectMember } from './projectMember.entity';
 
 @Entity('users')
 export class User {
@@ -30,4 +31,7 @@ export class User {
 
   @OneToMany(() => MaterialUsage, (usage) => usage.receiver)
   materialUsages: MaterialUsage[];
+
+  @OneToMany(() => ProjectMember, (member) => member.user)
+  projectMemberships: ProjectMember[];
 }

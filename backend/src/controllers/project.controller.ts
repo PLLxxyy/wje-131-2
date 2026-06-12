@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { rbacMiddleware } from '../middlewares/rbac.middleware';
 import { ProjectStatus, UserRole } from '../types/enums';
@@ -24,10 +24,21 @@ export class ProjectController {
     return ok(await this.projectService.findOne(Number(id)));
   }
 
+  @Get(':id/members')
+  async listMembers(@Param('id') id: string) {
+    return ok(await this.projectService.listMembers(Number(id)));
+  }
+
   @Post()
   @UseGuards(rbacMiddleware([UserRole.Admin, UserRole.ProjectManager]))
   async create(@Body() body: Record<string, unknown>, @Req() req: Request) {
     return ok(await this.projectService.create(body, req.user?.id), '项目已创建');
+  }
+
+  @Post(':id/members')
+  @UseGuards(rbacMiddleware([UserRole.Admin, UserRole.ProjectManager]))
+  async addMember(@Param('id') id: string, @Body() body: { userId: number }, @Req() req: Request) {
+    return ok(await this.projectService.addMember(Number(id), body.userId, req.user?.id), '已添加项目成员');
   }
 
   @Patch(':id/progress')
@@ -44,5 +55,11 @@ export class ProjectController {
   @UseGuards(rbacMiddleware([UserRole.Admin, UserRole.ProjectManager]))
   async archive(@Param('id') id: string, @Req() req: Request) {
     return ok(await this.projectService.archive(Number(id), req.user?.id), '项目已归档');
+  }
+
+  @Delete(':id/members/:userId')
+  @UseGuards(rbacMiddleware([UserRole.Admin, UserRole.ProjectManager]))
+  async removeMember(@Param('id') id: string, @Param('userId') userId: string, @Req() req: Request) {
+    return ok(await this.projectService.removeMember(Number(id), Number(userId), req.user?.id), '已移除项目成员');
   }
 }
